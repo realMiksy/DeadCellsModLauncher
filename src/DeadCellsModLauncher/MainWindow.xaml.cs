@@ -1600,6 +1600,20 @@ public partial class MainWindow : Window
             SetBusy(false);
             UpdateInstallButtonState();
         }
+
+        // A launcher left open since an earlier check would otherwise start an outdated build,
+        // and both players must run the same build to pair. With auto-update on, the check
+        // installs the newer build itself.
+        try
+        {
+            await CheckLatestAsync();
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Update check before launch failed: " + ex.Message);
+        }
+        if (_busy) return;
+
         if (_branch == ModBranch.Beta)
         {
             try

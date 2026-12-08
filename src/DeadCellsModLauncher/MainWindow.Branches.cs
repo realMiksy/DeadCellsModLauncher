@@ -232,12 +232,9 @@ public partial class MainWindow
         _latestAssetDigest = null;
         _latestBuildFingerprint = null;
 
-        var local = NewestLocalBetaPackage();
-        if (local != null)
-        {
-            UseLocalBetaPackage(local);
-        }
-        else
+        // GitHub first. An imported package is only used when GitHub has no beta, or when the
+        // import is newer than the published one: an old import must never hide (or, worse,
+        // reinstall over) a newer published beta.
         {
             SetStatus("Looking for a beta pre-release on GitHub...");
             try
@@ -284,6 +281,21 @@ public partial class MainWindow
             }
         }
 
+        var local = NewestLocalBetaPackage();
+        if (local != null && (_latestZipUrl == null || IsImportNewerThanPublished(local, _latestAssetUpdatedAt)))
+        {
+            _latestAssetId = null;
+            _latestAssetSize = null;
+            _latestAssetCreatedAt = null;
+            _latestAssetUpdatedAt = null;
+            _latestAssetDigest = null;
+            UseLocalBetaPackage(local);
+        }
+        else if (local != null)
+        {
+            WriteLog("Ignoring the imported beta package " + Path.GetFileName(local) + ": the published beta is newer.");
+        }
+
         Dispatcher.Invoke(() => LatestVer.Text = _latestVersion ?? "no beta yet");
 
         var installed = ReadInstalledVersion();
@@ -316,6 +328,21 @@ public partial class MainWindow
         {
             SetStatus($"Auto-updating the beta to {_latestVersion}...");
             await RunInstallAsync();
+        }
+    }
+
+    private static bool IsImportNewerThanPublished(string zipPath, string? publishedUpdatedAt)
+    {
+        if (!DateTimeOffset.TryParse(publishedUpdatedAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var published))
+            return false;
+        try
+        {
+            return File.GetLastWriteTimeUtc(zipPath) > published.UtcDateTime;
+        }
+        catch
+        {
+            return false;
         }
     }
 
