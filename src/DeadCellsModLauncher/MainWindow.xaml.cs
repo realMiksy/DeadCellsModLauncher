@@ -30,8 +30,6 @@ public partial class MainWindow : Window
     private const string DccmRepoOwner = "dead-cells-core-modding";
     private const string DccmRepoName  = "core";
     private const string DccmDocsUrl = "https://dead-cells-core-modding.github.io/docs/docs/tutorial/install-core/";
-    private const string DotNet10DownloadPage = "https://dotnet.microsoft.com/download/dotnet/10.0";
-    private const string DotNet10X64InstallerUrl = "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.10/dotnet-runtime-10.0.10-win-x64.exe";
     private const string VcRedistX64InstallerUrl = "https://aka.ms/vc14/vc_redist.x64.exe";
 
     // Community
@@ -83,7 +81,19 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object? sender, RoutedEventArgs e)
     {
+        LoadBranchSetting();
         DetectEverything();
+        try
+        {
+            EnsureInstalledBranchMatchesSelection();
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Could not line up the installed branch: " + ex);
+            SetStatus("Could not switch the installed mod to the selected branch: " + ex.Message);
+        }
+        ApplyGameTheme();
+        RefreshBranchUi();
         RefreshInstalledVersion();
         RefreshPrerequisiteStatus();
         await CheckLatestAsync();
@@ -504,6 +514,13 @@ public partial class MainWindow : Window
 
     private async Task CheckLatestAsync()
     {
+        _latestLocalZip = null;
+        if (_branch == ModBranch.Beta)
+        {
+            await CheckBetaLatestAsync();
+            return;
+        }
+
         try
         {
             SetStatus("Checking for the latest release...");
@@ -651,7 +668,10 @@ public partial class MainWindow : Window
             SetStatus("Downloading Dead Cells Multiplayer...");
             SetProgress(0.42);
             tempZip = Path.Combine(Path.GetTempPath(), $"dcmm_{Guid.NewGuid():N}.zip");
-            await DownloadFileAsync(_latestZipUrl!, tempZip, 0.42, 0.72);
+            if (_latestLocalZip != null)
+                File.Copy(_latestLocalZip, tempZip, overwrite: true);
+            else
+                await DownloadFileAsync(_latestZipUrl!, tempZip, 0.42, 0.72);
             VerifyDownloadedAssetDigest(tempZip);
 
             SetStatus("Extracting multiplayer mod...");
@@ -676,6 +696,7 @@ public partial class MainWindow : Window
                 Directory.Delete(otherTarget, recursive: true);
             CopyDirectory(payload, target);
             WriteInstalledBuildMarker(target);
+            WriteBranchMarker(target);
             _updateAvailable = false;
             RefreshUpdateIndicator();
 
@@ -1196,6 +1217,10 @@ public partial class MainWindow : Window
             if (_dccmZipUrl == null)
                 throw new InvalidOperationException("Could not find a Windows DCCM release download on GitHub.");
             await InstallDccmCoreFilesAsync();
+
+            // The DCCM just installed may target a newer .NET than the one checked above
+            // (DCCM moved from .NET 10 to .NET 11): check again against its own runtimeconfig.
+            await EnsureDccmPrerequisitesAsync(installIfMissing: true);
         }
         else
         {
@@ -1575,6 +1600,23 @@ public partial class MainWindow : Window
             SetBusy(false);
             UpdateInstallButtonState();
         }
+        if (_branch == ModBranch.Beta)
+        {
+            try
+            {
+                SetStatus("Backing up your saves before starting the Beta build...");
+                var backup = BackupSaves("before-beta-launch");
+                if (backup != null) SetStatus("Saves backed up. Starting the Beta build...");
+            }
+            catch (Exception ex)
+            {
+                // A test build is only started once the saves are safe.
+                WriteLog("Pre-launch save backup failed: " + ex);
+                SetStatus("Not starting the Beta build: the save backup failed (" + ex.Message + "). Close Dead Cells and try again.");
+                return;
+            }
+        }
+
         await LaunchGameAsync();
     }
 
@@ -2102,9 +2144,12 @@ public partial class MainWindow : Window
             if (url == null)
                 throw new InvalidOperationException("Install DCCM before creating the play shortcut.");
 
+            var iconFile = new[] { "deadcells_gl.exe", "deadcells.launcher-backup.exe", "deadcells.exe" }
+                .Select(n => Path.Combine(_gameRoot!, n)).FirstOrDefault(File.Exists);
             File.WriteAllText(UrlShortcutPath(),
                 "[InternetShortcut]\r\n" +
                 $"URL={url}\r\n" +
+                (iconFile != null ? $"IconFile={iconFile}\r\n" : "") +
                 "IconIndex=0\r\n");
             return true;
         }
@@ -2138,34 +2183,6 @@ public partial class MainWindow : Window
         WriteLog($"Game validation OK. deadcells.exe={File.Exists(deadcells)}, deadcells_gl.exe={File.Exists(deadcellsGl)}, platform={PlatformFlavorText(flavor)}, steam.hdll={File.Exists(Path.Combine(_gameRoot, "steam.hdll"))}, gog.hdll={File.Exists(Path.Combine(_gameRoot, "gog.hdll"))}.");
     }
 
-    private static IReadOnlyList<string> GetDotNet10RuntimeVersions()
-    {
-        var versions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var roots = new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "shared", "Microsoft.NETCore.App"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet", "shared", "Microsoft.NETCore.App")
-        };
-
-        foreach (var root in roots)
-        {
-            try
-            {
-                if (!Directory.Exists(root)) continue;
-                foreach (var dir in Directory.GetDirectories(root))
-                {
-                    var version = Path.GetFileName(dir);
-                    if (Version.TryParse(version.Split('-')[0], out var parsed) && parsed.Major >= 10)
-                        versions.Add(version);
-                }
-            }
-            catch { }
-        }
-        return versions.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToArray();
-    }
-
-    private static bool HasDotNet10Runtime() => GetDotNet10RuntimeVersions().Count > 0;
-
     private static (bool installed, string? version) GetVcRedistX64Status()
     {
         foreach (var keyPath in new[]
@@ -2192,19 +2209,21 @@ public partial class MainWindow : Window
     private void RefreshPrerequisiteStatus()
     {
         if (PrereqStatus == null) return;
-        var dotnetVersions = GetDotNet10RuntimeVersions();
+        var need = GetRequiredDotNet();
+        var dotnetVersions = GetMatchingDotNetRuntimes(need);
         var vc = GetVcRedistX64Status();
-        var dotnetText = dotnetVersions.Count > 0 ? $".NET 10 ✓ ({dotnetVersions.Last()})" : ".NET 10 missing";
+        var dotnetText = dotnetVersions.Count > 0 ? $".NET {need.Major} ✓ ({dotnetVersions.Last()})" : $".NET {need.Major} missing";
         var vcText = vc.installed ? $"VC++ x64 ✓{(string.IsNullOrWhiteSpace(vc.version) ? "" : $" ({vc.version})")}" : "VC++ x64 missing";
         PrereqStatus.Text = $"Prerequisites: {dotnetText}  •  {vcText}";
-        PrereqStatus.Foreground = (!HasDotNet10Runtime() || !vc.installed)
+        PrereqStatus.Foreground = (dotnetVersions.Count == 0 || !vc.installed)
             ? (Brush)FindResource("BadBrush")
             : (Brush)FindResource("SubtleTextBrush");
     }
 
     private async Task EnsureDccmPrerequisitesAsync(bool installIfMissing)
     {
-        var needDotNet = !HasDotNet10Runtime();
+        var dotNetNeed = GetRequiredDotNet();
+        var needDotNet = !HasRequiredDotNetRuntime();
         var vc = GetVcRedistX64Status();
         var needVc = !vc.installed;
         RefreshPrerequisiteStatus();
@@ -2217,7 +2236,7 @@ public partial class MainWindow : Window
 
         var missing = string.Join(" and ", new[]
         {
-            needDotNet ? ".NET 10 Runtime" : null,
+            needDotNet ? $".NET {dotNetNeed.Major} Runtime" : null,
             needVc ? "Microsoft Visual C++ x64 Redistributable" : null
         }.OfType<string>());
         WriteLog("Missing DCCM prerequisites: " + missing);
@@ -2227,18 +2246,14 @@ public partial class MainWindow : Window
 
         if (needDotNet)
         {
-            SetStatus("DCCM needs .NET 10 Runtime. Downloading the official Microsoft installer...");
-            await DownloadAndRunPrerequisiteAsync(
-                DotNet10X64InstallerUrl,
-                "dotnet-runtime-10.0.10-win-x64.exe",
-                "/install /passive /norestart",
-                ".NET 10 Runtime");
+            WriteLog($"DCCM needs .NET {dotNetNeed.Major}{(dotNetNeed.AcceptsNewerMajor ? " or newer" : string.Empty)} (from {dotNetNeed.Source}).");
+            await InstallDotNetRuntimeAsync(dotNetNeed);
             await Task.Delay(800);
-            if (!HasDotNet10Runtime())
+            if (!HasRequiredDotNetRuntime())
             {
-                OpenUrl(DotNet10DownloadPage);
+                OpenUrl(string.Format(System.Globalization.CultureInfo.InvariantCulture, DotNetDownloadPageFormat, dotNetNeed.Major));
                 throw new InvalidOperationException(
-                    ".NET 10 Runtime still could not be detected after installation. The official Microsoft download page has been opened. Install the x64 Runtime, then try again.");
+                    $".NET {dotNetNeed.Major} Runtime still could not be detected after installation. The official Microsoft download page has been opened. Install the x64 Runtime, then try again.");
             }
         }
 
@@ -2262,13 +2277,18 @@ public partial class MainWindow : Window
         SetStatus("DCCM prerequisites are ready.");
     }
 
-    private async Task DownloadAndRunPrerequisiteAsync(string url, string fileName, string arguments, string displayName)
+    private async Task DownloadAndRunPrerequisiteAsync(string url, string fileName, string arguments, string displayName, string? expectedSha512 = null)
     {
         var temp = Path.Combine(Path.GetTempPath(), $"dcml_{Guid.NewGuid():N}_{fileName}");
         try
         {
             WriteLog($"Downloading prerequisite {displayName} from {url}");
             await DownloadFileAsync(url, temp, 0.04, 0.12);
+            if (!string.IsNullOrWhiteSpace(expectedSha512))
+            {
+                VerifySha512(temp, expectedSha512, displayName);
+                WriteLog($"{displayName} installer checksum verified (SHA-512).");
+            }
             var info = new System.Diagnostics.ProcessStartInfo(temp)
             {
                 UseShellExecute = true,
@@ -2320,7 +2340,9 @@ public partial class MainWindow : Window
     private string BuildDiagnosticsReport()
     {
         var sb = new System.Text.StringBuilder();
-        var dotnet = GetDotNet10RuntimeVersions();
+        var dotnet = GetDotNetRuntimeVersions();
+        var dotnetNeed = GetRequiredDotNet();
+        var dotnetMatching = GetMatchingDotNetRuntimes(dotnetNeed);
         var vc = GetVcRedistX64Status();
         var launcher = DccmLauncherPath();
         var activeMod = ActiveModPath();
@@ -2377,7 +2399,8 @@ public partial class MainWindow : Window
         sb.AppendLine($"GOG/non-Steam shell: {GogShellCachePath() ?? "<null>"}");
         sb.AppendLine($"GOG/non-Steam shell ready: {GogShellReady()}");
         sb.AppendLine();
-        sb.AppendLine($".NET 10 runtime detected: {dotnet.Count > 0}");
+        sb.AppendLine($".NET required by DCCM: {dotnetNeed.Major}{(dotnetNeed.AcceptsNewerMajor ? "+" : " (exact major)")} from {dotnetNeed.Source}");
+        sb.AppendLine($"Matching .NET runtime detected: {dotnetMatching.Count > 0}");
         sb.AppendLine($".NET runtimes: {(dotnet.Count == 0 ? "<none>" : string.Join(", ", dotnet))}");
         sb.AppendLine($"VC++ x64 Redistributable detected: {vc.installed}");
         sb.AppendLine($"VC++ version: {vc.version ?? "<unknown>"}");
@@ -2474,6 +2497,7 @@ public partial class MainWindow : Window
         _modsRoot = Path.Combine(_coremodRoot, "mods");
         PathText.Text = Path.Combine(_modsRoot, ModFolderName);
         PathHint.Text = "Manual selection.";
+        ApplyGameTheme();
         RefreshDccmStatus();
         RefreshPrerequisiteStatus();
         RefreshInstalledVersion();

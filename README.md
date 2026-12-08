@@ -39,7 +39,7 @@ The launcher handles the multiplayer mod, DCCM setup, updates and the correct la
 |---|---|
 | **One-click installation** | Detects Dead Cells and installs the multiplayer mod into the correct DCCM folder. |
 | **Automatic DCCM setup** | Downloads and installs/repairs the required Dead Cells Core Modding files. |
-| **Prerequisite repair** | Detects missing .NET 10 Runtime and Microsoft Visual C++ x64 Redistributable and can install the official Microsoft packages automatically. |
+| **Prerequisite repair** | Detects the .NET Runtime version the installed DCCM needs (.NET 11 for current DCCM releases, read from DCCM's own runtimeconfig) and the Microsoft Visual C++ x64 Redistributable, and can install the official Microsoft packages automatically. The .NET installer is checked against Microsoft's published SHA-512 before it runs. |
 | **Diagnostics** | Creates a ready-to-send diagnostics text file with game paths, DCCM state, runtimes and recent launcher logs. |
 | **Steam multiplayer setup** | Prepares the DCCM Steam launch path needed by the mod's Steam hosting/joining features. |
 | **Non-Steam support** | Uses the direct DCCM path for LAN and direct-IP / port-forwarded sessions. |
@@ -168,9 +168,9 @@ Press **Install / Repair DCCM**.
 
 ### A non-Steam game does not start
 
-Press **Diagnostics** in the DCCM card. The launcher creates a `DeadCellsModLauncher-diagnostics-*.txt` file on the Desktop containing the selected game path, DCCM launcher state, .NET 10 status, Visual C++ status and recent launcher log. Send that file with the bug report.
+Press **Diagnostics** in the DCCM card. The launcher creates a `DeadCellsModLauncher-diagnostics-*.txt` file on the Desktop containing the selected game path, DCCM launcher state, required/installed .NET runtimes, Visual C++ status and recent launcher log. Send that file with the bug report.
 
-The launcher also checks and offers to install DCCM's required .NET 10 Runtime and Microsoft Visual C++ x64 Redistributable before launching.
+The launcher also checks and offers to install the .NET Runtime DCCM requires (currently .NET 11) and Microsoft Visual C++ x64 Redistributable before launching.
 
 ### An update is shown but did not install automatically
 
@@ -186,7 +186,7 @@ LAN / direct IP / port forwarding can still be used through DCCM's dedicated GOG
 
 ## Development
 
-The launcher is a Windows WPF application targeting .NET 8. The public release is built as one self-contained Windows executable so players do not need to install .NET or keep a DLL folder.
+The launcher is a Windows WPF application targeting .NET 11, the same .NET DCCM uses. The public release is built as one self-contained Windows executable so players do not need to install .NET or keep a DLL folder.
 
 From the repository root:
 
