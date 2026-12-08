@@ -19,7 +19,7 @@
 
 ## Download
 
-Open the **Releases** section on this repository and download the newest launcher build.
+**[⬇ Download DeadCellsModLauncher.exe](https://github.com/realMiksy/DeadCellsModLauncher/releases/latest/download/DeadCellsModLauncher.exe)** (always the newest release) · [Website](https://realmiksy.github.io/DeadCellsModLauncher/) · [All releases](https://github.com/realMiksy/DeadCellsModLauncher/releases)
 
 For most players the setup is simply:
 
