@@ -217,7 +217,7 @@ public partial class MainWindow
 
     /// <summary>
     /// Beta update check. An imported package wins (it is what the player explicitly chose to
-    /// test); otherwise the newest GitHub pre-release of the mod repository.
+    /// test); otherwise the GitHub pre-release with the highest version.
     /// </summary>
     private async Task CheckBetaLatestAsync()
     {
@@ -243,35 +243,23 @@ public partial class MainWindow
                 if (resp.IsSuccessStatusCode)
                 {
                     using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                    foreach (var rel in doc.RootElement.EnumerateArray())
+                    if (BetaReleases.Newest(doc.RootElement) is var (rel, a))
                     {
-                        if (!(rel.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True)) continue;
-                        if (rel.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
-                        if (!rel.TryGetProperty("assets", out var assets)) continue;
-
-                        foreach (var a in assets.EnumerateArray())
-                        {
-                            var name = a.TryGetProperty("name", out var an) ? an.GetString() ?? "" : "";
-                            if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-
-                            _latestVersion = rel.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
-                            _latestAssetName = name;
-                            _latestZipUrl = a.TryGetProperty("browser_download_url", out var dl) ? dl.GetString() : null;
-                            _latestAssetId = a.TryGetProperty("id", out var aid) && aid.TryGetInt64(out var id) ? id : null;
-                            _latestAssetSize = a.TryGetProperty("size", out var asz) && asz.TryGetInt64(out var size) ? size : null;
-                            _latestAssetCreatedAt = a.TryGetProperty("created_at", out var aca) ? aca.GetString() : null;
-                            _latestAssetUpdatedAt = a.TryGetProperty("updated_at", out var aua) ? aua.GetString() : null;
-                            _latestAssetDigest = a.TryGetProperty("digest", out var adg) && adg.ValueKind == JsonValueKind.String ? adg.GetString() : null;
-                            _latestBuildFingerprint = BuildAssetFingerprint(
-                                _latestAssetName, _latestAssetId, _latestAssetSize, _latestAssetCreatedAt, _latestAssetUpdatedAt, _latestAssetDigest);
-                            PopulateNews(
-                                rel.TryGetProperty("name", out var nm) ? nm.GetString() : null,
-                                _latestVersion,
-                                rel.TryGetProperty("body", out var bd) ? bd.GetString() : null);
-                            break;
-                        }
-
-                        if (_latestZipUrl != null) break;
+                        _latestVersion = rel.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
+                        _latestAssetName = a.TryGetProperty("name", out var an) ? an.GetString() : null;
+                        _latestZipUrl = a.TryGetProperty("browser_download_url", out var dl) ? dl.GetString() : null;
+                        _latestAssetId = a.TryGetProperty("id", out var aid) && aid.TryGetInt64(out var id) ? id : null;
+                        _latestAssetSize = a.TryGetProperty("size", out var asz) && asz.TryGetInt64(out var size) ? size : null;
+                        _latestAssetCreatedAt = a.TryGetProperty("created_at", out var aca) ? aca.GetString() : null;
+                        _latestAssetUpdatedAt = a.TryGetProperty("updated_at", out var aua) ? aua.GetString() : null;
+                        _latestAssetDigest = a.TryGetProperty("digest", out var adg) && adg.ValueKind == JsonValueKind.String ? adg.GetString() : null;
+                        _latestBuildFingerprint = BuildAssetFingerprint(
+                            _latestAssetName, _latestAssetId, _latestAssetSize, _latestAssetCreatedAt, _latestAssetUpdatedAt, _latestAssetDigest);
+                        PopulateNews(
+                            rel.TryGetProperty("name", out var nm) ? nm.GetString() : null,
+                            _latestVersion,
+                            rel.TryGetProperty("body", out var bd) ? bd.GetString() : null);
+                        WriteLog($"Newest published beta: {_latestVersion} ({_latestAssetName}).");
                     }
                 }
             }

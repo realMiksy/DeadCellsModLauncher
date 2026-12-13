@@ -410,12 +410,40 @@ public partial class MainWindow : Window
             if (!File.Exists(info)) continue;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(info));
-                return doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() : null;
+                var own = ReadModInfoVersion(folder);
+                return own == null ? null : ReadInstalledReleaseVersion(folder, own) ?? own;
             }
             catch { }
         }
         return null;
+    }
+
+    private static string? ReadModInfoVersion(string folder)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "modinfo.json")));
+        return doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() : null;
+    }
+
+    /// <summary>
+    /// The release a build was installed from. A release can be named differently from the version
+    /// inside its package (0.9.0-beta.2 shipped a mod that calls itself 0.9.0-beta.1); comparing
+    /// those two would reinstall the same build at every check. Ignored when the mod files were
+    /// replaced by hand since.
+    /// </summary>
+    private static string? ReadInstalledReleaseVersion(string folder, string ownVersion)
+    {
+        var marker = Path.Combine(folder, InstalledBuildMarkerName);
+        if (!File.Exists(marker)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(marker));
+            if (!doc.RootElement.TryGetProperty("mod_version", out var mv) || mv.GetString() != ownVersion) return null;
+            return doc.RootElement.TryGetProperty("version", out var v) ? v.GetString()?.TrimStart('v') : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private string? ReadInstalledBuildFingerprint()
@@ -461,6 +489,7 @@ public partial class MainWindow : Window
         var json = JsonSerializer.Serialize(new
         {
             version = _latestVersion,
+            mod_version = ReadModInfoVersion(modFolder),
             asset_name = _latestAssetName,
             asset_id = _latestAssetId,
             asset_size = _latestAssetSize,

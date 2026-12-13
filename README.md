@@ -21,6 +21,8 @@
 
 **[⬇ Download DeadCellsModLauncher.exe](https://github.com/realMiksy/DeadCellsModLauncher/releases/latest/download/DeadCellsModLauncher.exe)** (always the newest release) · [Website](https://realmiksy.github.io/DeadCellsModLauncher/) · [All releases](https://github.com/realMiksy/DeadCellsModLauncher/releases)
 
+The launcher updates the mod, but not itself. Download it again to get a newer launcher.
+
 For most players the setup is simply:
 
 1. Open **Dead Cells Mod Launcher**.
@@ -43,6 +45,7 @@ The launcher handles the multiplayer mod, DCCM setup, updates and the correct la
 | **Diagnostics** | Creates a ready-to-send diagnostics text file with game paths, DCCM state, runtimes and recent launcher logs. |
 | **Steam multiplayer setup** | Prepares the DCCM Steam launch path needed by the mod's Steam hosting/joining features. |
 | **Non-Steam support** | Uses the direct DCCM path for LAN and direct-IP / port-forwarded sessions. |
+| **Stable and Beta branches** | **Stable** follows the latest release of the mod. **Beta (test)** follows the pre-release with the highest version, whichever developer published it. Saves are backed up before every Beta launch. |
 | **Build-aware updates** | Detects both new version numbers and replaced/re-uploaded builds that keep the same version number. |
 | **Manual update fallback** | Shows **New update available** and **Update Now** if an automatic update has not completed. |
 | **Vanilla mode** | **Disable Co-op Mod** restores a normal Dead Cells launch without Core Modding; **Enable Co-op Mod** switches it back. |
@@ -197,6 +200,7 @@ dotnet publish src/DeadCellsModLauncher/DeadCellsMultiplayerModInstaller.csproj 
   --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:IncludeAllContentForSelfExtract=true `
   -p:EnableCompressionInSingleFile=false `
   -o dist/publish
 ```
